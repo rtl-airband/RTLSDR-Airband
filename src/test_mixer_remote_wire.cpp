@@ -149,7 +149,7 @@ TEST_F(MixerRemoteWireTest, decode_payload_rejects_truncated_buffer_never_reads_
 TEST_F(MixerRemoteWireTest, decode_payload_huge_claimed_sample_count_does_not_overflow) {
     // A malicious/corrupt header claiming an enormous sample_count must be rejected by
     // the out_capacity check before any multiplication that could overflow - this is
-    // the same bounds-check discipline udp_stream_write() uses (item 11 in CLAUDE.md).
+    // the same bounds-check discipline udp_stream_write() uses (item 11 in FORK-DELTA.md).
     uint8_t buf[sizeof(mixer_remote_packet_header)];
     mixer_remote_packet_header hdr{};
     hdr.magic = MIXER_REMOTE_MAGIC;
@@ -176,6 +176,15 @@ TEST_F(MixerRemoteWireTest, classify_seq_gap) {
 
 TEST_F(MixerRemoteWireTest, classify_seq_duplicate) {
     EXPECT_EQ(mixer_remote_classify_seq(true, 10, 10), mixer_remote_seq_class::kDuplicateOrReorder);
+}
+
+TEST_F(MixerRemoteWireTest, classify_seq_restart) {
+    EXPECT_EQ(mixer_remote_classify_seq(true, 10572, 0), mixer_remote_seq_class::kRestart);
+    EXPECT_EQ(mixer_remote_classify_seq(true, 3, 0), mixer_remote_seq_class::kRestart) << "a sender that ran only briefly";
+    EXPECT_EQ(mixer_remote_classify_seq(true, 10572, 2), mixer_remote_seq_class::kRestart) << "its first packets were lost";
+    EXPECT_EQ(mixer_remote_classify_seq(true, 100, 35), mixer_remote_seq_class::kRestart);
+    EXPECT_EQ(mixer_remote_classify_seq(true, 100, 36), mixer_remote_seq_class::kDuplicateOrReorder);
+    EXPECT_EQ(mixer_remote_classify_seq(true, 0, 0), mixer_remote_seq_class::kDuplicateOrReorder);
 }
 
 TEST_F(MixerRemoteWireTest, classify_seq_reorder_older) {

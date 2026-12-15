@@ -2,7 +2,7 @@
 test_mixer_file_include_freq.py — a mixer file output with include_freq = true.
 
 A mixer's own channel_t has no freqlist, so output_file_ready() must not
-dereference it (CLAUDE.md fork-delta item 25). Upstream #574 restructured that
+dereference it (FORK-DELTA.md item 25). Upstream #574 restructured that
 function and reintroduced the unguarded dereference behind include_freq; this
 test covers the re-applied guard. Without it, rtl_airband segfaults the first
 time the mixer opens its file.

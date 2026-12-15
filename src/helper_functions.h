@@ -60,12 +60,23 @@ double rusage_cpu_seconds(const struct rusage& ru);
 // fork capabilities plus the optional build components compiled in. Names are an interface:
 // add new ones, never rename or drop one.
 std::string fork_features();
+std::string loaded_library_path(const char* symbol);
+std::string describe_library(const std::string& path, const std::string& build_version);
 
 // Builds the Icecast "song" tag content for a currently-active transmission: the configured
 // label if set, else a "%.3f MHz" formatted frequency (matching the existing
 // send_scan_freq_tags fallback in process_outputs()). Returns "" when has_signal is false,
 // so callers can send that value straight through to clear the Now Playing tag.
 std::string compute_tx_tag_content(bool has_signal, const char* label, int frequency_hz);
+
+// The send_tx_tags tag wanted now: the transmission's, or idle_text between transmissions
+// ("" clears the tag).
+std::string tx_tag_or_idle(const std::string& tx_tag, const std::string& idle_text);
+
+// The "song" value to send for a tag: "" (cleared) is sent as a single space, because
+// Icecast 2.5 answers 200 to an empty song= but keeps the old title. A space clears it
+// on 2.4 and 2.5 alike.
+std::string icecast_song_value(const std::string& tag);
 
 // Advances an icecast_tx_tag_state for one process_outputs() tick given the currently-desired
 // tag content. Returns true (and fills out_value) exactly when out_value should be sent to

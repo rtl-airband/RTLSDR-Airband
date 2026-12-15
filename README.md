@@ -28,9 +28,11 @@ input (below), and `v5.3.0` introduced live reconfiguration and `send_tx_tags` s
 - **`send_tx_tags` Icecast output option** — push the channel's (or, for a mixer, whichever
   source channel is currently talking) configured `label` as the Icecast "song" tag when a
   transmission starts, and clear it when squelch closes — an on-air indicator for plain
-  (non-scanning) channels and mixers. Complements the existing `send_scan_freq_tags`, which
-  only applies in scan mode. Updates for both are sent from a background thread, so a slow
-  Icecast server never holds up the audio.
+  (non-scanning) channels and mixers. Set `tx_tag_idle_text` (e.g. `"Scanning"`) to show that
+  between transmissions instead of a blank title. Complements the existing `send_scan_freq_tags`,
+  which only applies in scan mode. Updates for both are sent from a background thread, so a slow
+  Icecast server never holds up the audio, and work with Icecast 2.5, where libshout's own
+  metadata request is always refused (TLS outputs still use libshout).
 - **Configurable `udp_stream` output** — choose the bit depth (32/16/8-bit PCM) and
   sample rate sent over UDP, to match what a downstream consumer like trunk-recorder
   expects.
@@ -51,6 +53,12 @@ input (below), and `v5.3.0` introduced live reconfiguration and `send_tx_tags` s
   made the demod emit two batches back to back, a main cause of `output_overrun_count`. Total
   USB buffering is unchanged. `buffer_size` (bytes, a multiple of 512) on an `rtlsdr` device
   overrides it; `buffer_size = 320000; buffers = 10;` restores the old behavior.
+- **Selectable FM demodulator (`fm_demod`)** — use the exact arctangent instead of the default
+  approximation, which adds harmonics to low-frequency tones. See
+  [FM Demodulator](#fm-demodulator), below.
+- **Nearest FFT bin per channel** — stock builds use the FFT bin at or just below each channel, up to
+  a full bin off (about 2 dB, and more bleed from one neighboring channel), and far more at large
+  `fft_size` values. Readings can rise up to 2 dB, so recheck any manual `squelch_threshold`.
 - **SIGHUP config reload** — SIGHUP now triggers a clean restart to pick up config
   changes, instead of just exiting.
 - **Assorted stability fixes** — buffer overflow, thread-safety, and error-handling
@@ -60,7 +68,7 @@ input (below), and `v5.3.0` introduced live reconfiguration and `send_tx_tags` s
 
 Most day-to-day config edits — retuning a device, adjusting gain, adding or removing a
 channel, editing one, wiring a channel into a mixer — can be applied to a running instance
-without a restart. See [`CLAUDE.md`](CLAUDE.md) (fork-delta items 27–41) for full
+without a restart. See [`FORK-DELTA.md`](FORK-DELTA.md) (items 27–41) for full
 engineering detail if you need it.
 
 **How it works, in short:** each instance opens a small local control socket
@@ -138,6 +146,23 @@ new in this fork:
   on a radio is off by about the same number of parts per million, that radio's
   `correction` is off by that much.
 
+`signal_dbfs` and `noise_dbfs` (and the stats file's `channel_dbfs_*`) use a noise-calibrated
+scale, so they aren't comparable with `peak_dbfs`:
+
+- A steady carrier reads about 18 dB above its true level at `fft_size = 512`, and 3 dB more for each
+  doubling. Anything that would exceed 0 reads 0.
+- `squelch_threshold` uses the same scale, so a value tuned at one `fft_size` needs moving 3 dB per
+  doubling to open at the same carrier.
+
+Two things to know about squelch on channels like these:
+
+- **Automatic squelch can mute a continuous carrier.** The noise floor estimate rises slowly while a
+  signal is present, so a transmitter that never stops (NOAA weather, a control channel) eventually
+  raises it enough to close the squelch. How long that takes depends on level, and rounding can
+  stall it indefinitely. Set an explicit `squelch_threshold` instead.
+- **`squelch_snr_threshold = 0` doesn't fix the level.** It sets the squelch level to the noise floor
+  itself, which still moves as above.
+
 The stats file also carries `device_peak_dbfs`, `device_clipped_sample_count` and
 `channel_freq_offset_hz` for graphing over time.
 
@@ -213,15 +238,60 @@ devices: ({
 `device_ppm_correction`, `device_auto_ppm_residual_ppm` and
 `device_auto_ppm_adjustment_count`.
 
+### FM Demodulator
+
+The default NFM demodulator is a fast approximation of the arctangent. It adds a third harmonic
+about 35 dB below a CTCSS tone: 136.5 Hz puts one at 409.5 Hz, close enough to a 410.8 Hz paging
+tone to trip a tone decoder on a quiet carrier. `fm_demod` selects another one:
+
+```
+fm_demod = "atan2";   # at the top level of the config, not inside a device or channel
+```
+
+| Value | Demodulator | Third harmonic of a 136.5 Hz tone, 350 Hz deviation |
+|---|---|---|
+| `"fast_atan2"` (default) | Fast approximation | -34.8 dB |
+| `"atan2"` | Exact arctangent | -83.4 dB |
+| `"quadri"` | Quadri correlator, same as `-Q` | -62.6 dB |
+
+The last column was measured through the real binary on a generated signal. On recorded off-air
+audio with a 100 Hz CTCSS tone, the third harmonic was -35.8 dB with `fast_atan2` and -65.7 dB with
+`atan2`, which is close to the noise there. `quadri` depends on signal strength: on that weaker signal its audio was
+about 15 dB quieter than the default, with a second harmonic at -18.6 dB. Prefer `atan2`.
+
+- **`atan2` changes the audio level.** The approximation is too loud at small deviations, so
+  quiet audio comes out lower with `atan2`, by up to 3.9 dB, while loud peaks stay about the same.
+  An `ampfactor` change can't restore the old balance exactly. Check anything downstream
+  that depends on level, such as VOX or a tone decoder.
+
+  | Peak deviation of a sine tone | Level change with `atan2` (calculated) |
+  |---|---|
+  | 50 Hz | -3.8 dB |
+  | 350 Hz | -3.0 dB |
+  | 1 kHz | -1.7 dB |
+  | 2 kHz | -0.4 dB |
+  | 3 kHz | +0.3 dB |
+
+- **It applies to every NFM channel in the instance**, and overrides `-Q`. CTCSS squelch isn't
+  affected by the level change, since it compares tones with each other.
+- **Changing it needs a restart** (or SIGHUP). `reload_diff` ignores it without saying so.
+- **An unknown value is a config error.** Builds without NFM ignore the key.
+
 ### Feature List
 
 `rtl_airband -v` prints a second line after the version: `Features: fork control_socket
 device_status ...`. It lists this fork's capabilities, followed by the optional components
 compiled in (`rdio_scanner`, `soapysdr`, `pulseaudio`, `nfm`; `mirisdr` until upstream v7.0.0
-removed that driver). Tools such as
+removed that driver). `fm_demod` follows `nfm`, since only NFM builds have it. Tools such as
 [rtl-airband-panel](https://github.com/jschmall/rtl-airband-panel) use it to tell this fork
 from a stock build, since both use the same `vN.x` version numbers. Names are only ever added,
 never renamed or removed.
+
+A third line names the librtlsdr in use, e.g. `librtlsdr: /usr/lib/x86_64-linux-gnu/librtlsdr.so.2.0.1
+(pkg-config at build: 2.0.1)`, or `static` when it's linked into the binary. It's logged at startup
+too. The library affects real gain: a distribution's osmocom librtlsdr and RTL-SDR Blog's fork can
+differ by several dB at the same `gain` setting. The Dockerfile here builds the Blog fork, while a
+build on a Debian or Ubuntu machine uses whatever `librtlsdr-dev` (or `/usr/local`) provides.
 
 ### Cross-Instance Mixer Input
 
@@ -282,7 +352,7 @@ path drops, the mixer just goes quiet on that input instead of crashing — see 
 This is a same-host-only, initial-landing feature: no live add/remove of a remote input
 (config-only, needs a restart to change), no cross-host support, and only whole-mixer
 enable/disable (no per-remote-input toggle) via the control socket. See
-[`CLAUDE.md`](CLAUDE.md) (fork-delta item 42) for full engineering detail.
+[`FORK-DELTA.md`](FORK-DELTA.md) (item 42) for full engineering detail.
 
 ### Metrics Exposed via the Stats Endpoint
 
@@ -321,7 +391,7 @@ rather than just knowing that it is.
 | Metric | Meaning |
 |---|---|
 | `mixer_remote_last_packet_time_seconds` | Unix timestamp of the last packet received for a `remote_inputs` route (0 = never). Distinguishes a quiet-but-alive sender from one whose process is gone entirely. |
-| `mixer_remote_route_failure_count{reason=...}` | Per-route failures: `rate_mismatch`, `sample_count_mismatch`, `malformed_payload`, `seq_gap`, `seq_reorder_or_duplicate`. |
+| `mixer_remote_route_failure_count{reason=...}` | Per-route failures: `rate_mismatch`, `sample_count_mismatch`, `malformed_payload`, `seq_gap`, `seq_reorder_or_duplicate`, `seq_restart` (the sender restarted; one per restart). Two senders wrongly sharing a `stream_id` show as steadily climbing `seq_gap` plus either `seq_restart` or `seq_reorder_or_duplicate`, depending on how far apart their counters are. |
 | `mixer_remote_listener_failure_count{reason=...}` | Per-listener failures that can't be attributed to a specific route: `rejected_uid`, `malformed_header`, `unknown_stream`. |
 
 **Process-wide**:

@@ -17,9 +17,12 @@
  * along with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <dlfcn.h>     // dlsym, dladdr
+#include <limits.h>    // PATH_MAX
 #include <sys/stat.h>  // struct stat, S_ISDIR
 #include <cstddef>     // size_t
 #include <cstdio>      // snprintf
+#include <cstdlib>     // realpath
 #include <cstring>     // strerror
 #include <libconfig.h++>
 
@@ -93,7 +96,7 @@ string make_icecast_mountpoint(const string& mountpoint) {
 }
 
 std::string fork_features() {
-    std::string features = "fork control_socket device_status reserve mixer_remote send_tx_tags stats_http json_log post_write_script auto_ppm usb_chunk_sizing auto_ppm_voting";
+    std::string features = "fork control_socket device_status reserve mixer_remote send_tx_tags stats_http json_log post_write_script auto_ppm usb_chunk_sizing auto_ppm_voting tx_tag_idle_text";
 #ifdef WITH_RDIO_SCANNER
     features += " rdio_scanner";
 #endif
@@ -104,9 +107,28 @@ std::string fork_features() {
     features += " pulseaudio";
 #endif
 #ifdef NFM
-    features += " nfm";
+    features += " nfm fm_demod";
 #endif
     return features;
+}
+
+// Empty if no shared library exports the symbol, which is what a static link looks like. Goes
+// through dlsym(): in a non-PIE executable the function's own address can be a stub in the executable.
+std::string loaded_library_path(const char* symbol) {
+    void* address = dlsym(RTLD_DEFAULT, symbol);
+    Dl_info info, self;
+    if (address == NULL || dladdr(address, &info) == 0 || info.dli_fname == NULL) {
+        return "";
+    }
+    if (dladdr((void*)&loaded_library_path, &self) != 0 && self.dli_fbase == info.dli_fbase) {
+        return "";
+    }
+    char resolved[PATH_MAX];
+    return realpath(info.dli_fname, resolved) != NULL ? resolved : info.dli_fname;
+}
+
+std::string describe_library(const std::string& path, const std::string& build_version) {
+    return (path.empty() ? "static" : path) + " (pkg-config at build: " + (build_version.empty() ? "unknown" : build_version) + ")";
 }
 
 double rusage_cpu_seconds(const struct rusage& ru) {
@@ -123,6 +145,14 @@ string compute_tx_tag_content(bool has_signal, const char* label, int frequency_
     char description[32];
     snprintf(description, sizeof(description), "%.3f MHz", frequency_hz / 1000000.0);
     return string(description);
+}
+
+string tx_tag_or_idle(const string& tx_tag, const string& idle_text) {
+    return tx_tag.empty() ? idle_text : tx_tag;
+}
+
+string icecast_song_value(const string& tag) {
+    return tag.empty() ? string(" ") : tag;
 }
 
 bool icecast_tx_tag_step(icecast_tx_tag_state* state, const string& desired_tag, const struct timeval& now, int delay_sec, string* out_value) {

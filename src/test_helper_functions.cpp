@@ -17,6 +17,9 @@
  * along with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <dlfcn.h>
+#include <sys/stat.h>
+
 #include "test_base_class.h"
 
 #include <cstring>
@@ -200,6 +203,21 @@ TEST_F(HelperFunctionsTest, compute_tx_tag_content_falls_back_to_frequency_witho
     EXPECT_EQ(compute_tx_tag_content(true, NULL, 154265000), "154.265 MHz");
 }
 
+TEST_F(HelperFunctionsTest, icecast_song_value_sends_a_cleared_tag_as_a_space) {
+    EXPECT_EQ(icecast_song_value(""), " ");
+}
+
+TEST_F(HelperFunctionsTest, tx_tag_or_idle_prefers_the_transmission) {
+    EXPECT_EQ(tx_tag_or_idle("Fire Dispatch", "Scanning"), "Fire Dispatch");
+    EXPECT_EQ(tx_tag_or_idle("", "Scanning"), "Scanning");
+    EXPECT_EQ(tx_tag_or_idle("", ""), "");
+}
+
+TEST_F(HelperFunctionsTest, icecast_song_value_keeps_a_label) {
+    EXPECT_EQ(icecast_song_value("Fire Dispatch"), "Fire Dispatch");
+    EXPECT_EQ(icecast_song_value("154.265 MHz"), "154.265 MHz");
+}
+
 namespace {
 struct timeval make_tv(long sec) {
     struct timeval tv;
@@ -235,6 +253,23 @@ TEST_F(HelperFunctionsTest, icecast_tx_tag_step_defers_first_change_until_deadli
     EXPECT_EQ(out, "Fire Dispatch");
     EXPECT_EQ(state.applied, "Fire Dispatch");
     EXPECT_FALSE(state.pending);
+}
+
+// With idle text, the stream gets it one delay after startup, the label during a transmission,
+// and the idle text again after it.
+TEST_F(HelperFunctionsTest, icecast_tx_tag_step_with_idle_text) {
+    icecast_tx_tag_state state;
+    string out;
+    const string idle = "Scanning";
+    EXPECT_FALSE(icecast_tx_tag_step(&state, tx_tag_or_idle("", idle), make_tv(100), 3, &out));
+    EXPECT_TRUE(icecast_tx_tag_step(&state, tx_tag_or_idle("", idle), make_tv(103), 3, &out));
+    EXPECT_EQ(out, "Scanning");
+    EXPECT_FALSE(icecast_tx_tag_step(&state, tx_tag_or_idle("Fire Dispatch", idle), make_tv(110), 3, &out));
+    EXPECT_TRUE(icecast_tx_tag_step(&state, tx_tag_or_idle("Fire Dispatch", idle), make_tv(113), 3, &out));
+    EXPECT_EQ(out, "Fire Dispatch");
+    EXPECT_FALSE(icecast_tx_tag_step(&state, tx_tag_or_idle("", idle), make_tv(120), 3, &out));
+    EXPECT_TRUE(icecast_tx_tag_step(&state, tx_tag_or_idle("", idle), make_tv(123), 3, &out));
+    EXPECT_EQ(out, "Scanning");
 }
 
 TEST_F(HelperFunctionsTest, icecast_tx_tag_step_zero_delay_applies_immediately) {
@@ -478,17 +513,42 @@ TEST_F(HelperFunctionsTest, setting_as_bool_or_rejects_non_bool) {
     EXPECT_FALSE(setting_as_bool_or(config.getRoot(), "string_value", false, &value));
 }
 
+TEST_F(HelperFunctionsTest, loaded_library_path_is_the_real_file_a_symbol_comes_from) {
+    // a fully static musl binary has no dynamic loader to ask
+    if (dlopen(NULL, RTLD_LAZY) == NULL) {
+        GTEST_SKIP() << dlerror();
+    }
+    string const path = loaded_library_path("sqrtf");
+    ASSERT_FALSE(path.empty());
+    EXPECT_EQ(path[0], '/') << path;
+    struct stat st;
+    ASSERT_EQ(lstat(path.c_str(), &st), 0) << path;
+    EXPECT_FALSE(S_ISLNK(st.st_mode)) << path;
+}
+
+TEST_F(HelperFunctionsTest, loaded_library_path_is_empty_for_a_symbol_no_library_exports) {
+    EXPECT_EQ(loaded_library_path("rtl_airband_no_such_symbol"), "");
+}
+
+TEST_F(HelperFunctionsTest, describe_library_covers_shared_and_static_links) {
+    EXPECT_EQ(describe_library("/usr/lib/librtlsdr.so.2.0.1", "2.0.1"), "/usr/lib/librtlsdr.so.2.0.1 (pkg-config at build: 2.0.1)");
+    EXPECT_EQ(describe_library("", "2.0.1"), "static (pkg-config at build: 2.0.1)");
+    EXPECT_EQ(describe_library("", ""), "static (pkg-config at build: unknown)");
+}
+
 TEST_F(HelperFunctionsTest, fork_features_names_the_fork_and_its_capabilities) {
     std::string const features = " " + fork_features() + " ";
     EXPECT_EQ(fork_features().rfind("fork ", 0), 0u);
-    for (const char* name :
-         {"control_socket", "device_status", "reserve", "mixer_remote", "send_tx_tags", "stats_http", "json_log", "post_write_script", "auto_ppm", "usb_chunk_sizing", "auto_ppm_voting"}) {
+    for (const char* name : {"control_socket", "device_status", "reserve", "mixer_remote", "send_tx_tags", "stats_http", "json_log", "post_write_script", "auto_ppm", "usb_chunk_sizing",
+                             "auto_ppm_voting", "tx_tag_idle_text"}) {
         EXPECT_NE(features.find(std::string(" ") + name + " "), std::string::npos) << name;
     }
 #ifdef NFM
     EXPECT_NE(features.find(" nfm "), std::string::npos);
+    EXPECT_NE(features.find(" fm_demod "), std::string::npos);
 #else
     EXPECT_EQ(features.find(" nfm "), std::string::npos);
+    EXPECT_EQ(features.find(" fm_demod "), std::string::npos);
 #endif
 }
 
