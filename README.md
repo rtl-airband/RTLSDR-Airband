@@ -68,7 +68,7 @@ input (below), and `v5.3.0` introduced live reconfiguration and `send_tx_tags` s
 
 Most day-to-day config edits — retuning a device, adjusting gain, adding or removing a
 channel, editing one, wiring a channel into a mixer — can be applied to a running instance
-without a restart. See [`CLAUDE.md`](CLAUDE.md) (fork-delta items 27–41) for full
+without a restart. See [`FORK-DELTA.md`](FORK-DELTA.md) (items 27–41) for full
 engineering detail if you need it.
 
 **How it works, in short:** each instance opens a small local control socket
@@ -352,7 +352,7 @@ path drops, the mixer just goes quiet on that input instead of crashing — see 
 This is a same-host-only, initial-landing feature: no live add/remove of a remote input
 (config-only, needs a restart to change), no cross-host support, and only whole-mixer
 enable/disable (no per-remote-input toggle) via the control socket. See
-[`CLAUDE.md`](CLAUDE.md) (fork-delta item 42) for full engineering detail.
+[`FORK-DELTA.md`](FORK-DELTA.md) (item 42) for full engineering detail.
 
 ### Metrics Exposed via the Stats Endpoint
 

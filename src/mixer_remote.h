@@ -37,7 +37,7 @@
 // AF_UNIX SOCK_DGRAM connect() requires the target socket file to already exist, but the
 // receiving instance may start (or gain a matching remote_inputs entry via reload_diff) after
 // this one does - a hard init failure here would make init_output() fail, which is fatal at
-// startup (see rtl_airband.cpp's init_output() and CLAUDE.md item 15). Every packet instead
+// startup (see rtl_airband.cpp's init_output() and FORK-DELTA.md item 15). Every packet instead
 // uses sendto() with the destination address supplied explicitly - see mixer_remote_send()'s
 // comment for how a not-yet-existing receiver is handled per-packet. Only fails on a genuine
 // local error: socket() failing, or dest_path too long to fit in a sockaddr_un.
@@ -59,7 +59,7 @@ void mixer_remote_send_shutdown(mixer_remote_send_data* rdata);
 // Only the listener's single receive thread ever writes these counters (mixer_remote_recv_start()
 // starts exactly one thread per listener) - write_stats_file() (output.cpp) reads them from a
 // different thread with no lock, the same established convention as every other per-output size_t
-// counter in this codebase (dropped_packet_count, output_overrun_count, etc - see CLAUDE.md items
+// counter in this codebase (dropped_packet_count, output_overrun_count, etc - see FORK-DELTA.md items
 // 22/23): eventually-consistent reads of a plain size_t are accepted here, same as everywhere else.
 struct mixer_remote_route_t {
     uint32_t stream_id = 0;

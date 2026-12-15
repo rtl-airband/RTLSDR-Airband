@@ -9,7 +9,7 @@ unambiguous); `rtl_airband -v` reports `git describe` against the nearest tag in
 
 **This file is incomplete.** It stops at 2026-07-23 and does not cover the live-reconfiguration
 work (`dynamic_reload`), cross-instance mixer input, or the observability and correctness fixes
-added since. `CLAUDE.md`'s numbered fork-delta list is the authoritative record of what this fork
+added since. `FORK-DELTA.md`'s numbered list is the authoritative record of what this fork
 carries; use `git log` for chronology.
 
 ## v6.3.0 — 2026-10-22

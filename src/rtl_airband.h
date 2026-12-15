@@ -270,7 +270,7 @@ struct udp_stream_data {
 
     int send_socket;
     // number of packets dropped by the bounds checks in udp_stream_write() (item 11 in
-    // CLAUDE.md - real checks, not assert(), so this can actually increment in a Release build)
+    // FORK-DELTA.md - real checks, not assert(), so this can actually increment in a Release build)
     size_t dropped_packet_count;
 };
 
