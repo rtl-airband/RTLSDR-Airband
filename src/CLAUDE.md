@@ -28,7 +28,7 @@ There is no wall-clock pacing anywhere in the audio production path — the only
 `rtl_airband.cpp` are connection retry and shutdown delays. Timing derives entirely from the SDR
 sample rate driving the RX thread. Outputs with natural backpressure (lame encoding, disk writes,
 Icecast) inherit that pacing implicitly; a bare `sendto()` does not. See "Resolved Issue: UDP Stream
-"Pacing" Was a Byte-Length Bug" in the root `CLAUDE.md`.
+"Pacing" Was a Byte-Length Bug" in the root `FORK-DELTA.md` ("Resolved issues").
 
 ## Configuration Format
 

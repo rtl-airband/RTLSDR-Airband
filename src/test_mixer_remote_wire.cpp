@@ -149,7 +149,7 @@ TEST_F(MixerRemoteWireTest, decode_payload_rejects_truncated_buffer_never_reads_
 TEST_F(MixerRemoteWireTest, decode_payload_huge_claimed_sample_count_does_not_overflow) {
     // A malicious/corrupt header claiming an enormous sample_count must be rejected by
     // the out_capacity check before any multiplication that could overflow - this is
-    // the same bounds-check discipline udp_stream_write() uses (item 11 in CLAUDE.md).
+    // the same bounds-check discipline udp_stream_write() uses (item 11 in FORK-DELTA.md).
     uint8_t buf[sizeof(mixer_remote_packet_header)];
     mixer_remote_packet_header hdr{};
     hdr.magic = MIXER_REMOTE_MAGIC;
